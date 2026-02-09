@@ -1,0 +1,229 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id              String   @id @default(cuid())
+  telegramId      BigInt   @unique
+  username        String?
+  firstName       String?
+  lastName        String?
+  balance         Decimal  @default(0) @db.Decimal(20, 9)
+  tonWalletAddress String?
+  botBankAddress  String?  @unique
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  gifts           Gift[]
+  listings        Listing[]
+  offersCreated   Offer[]   @relation("OfferCreator")
+  offersReceived  Offer[]   @relation("OfferReceiver")
+  transactionsFrom Transaction[] @relation("TransactionFrom")
+  transactionsTo   Transaction[] @relation("TransactionTo")
+  walletTransactions WalletTransaction[]
+
+  @@index([telegramId])
+  @@index([tonWalletAddress])
+}
+
+model Gift {
+  id              String   @id @default(cuid())
+  ownerId         String
+  symbol          String
+  model           String
+  background      String
+  pattern         String?
+  rarity          String
+  animationUrl    String?
+  animationData   Json?
+  dropRate        Decimal? @db.Decimal(5, 2)
+  floorPrice      Decimal? @db.Decimal(20, 9)
+  telegramGiftId  String   @unique
+  status          GiftStatus @default(IN_INVENTORY)
+  depositedAt     DateTime @default(now())
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  owner           User     @relation(fields: [ownerId], references: [id])
+  listing         Listing?
+  transactions    Transaction[]
+
+  @@index([ownerId])
+  @@index([symbol])
+  @@index([model])
+  @@index([background])
+  @@index([status])
+  @@index([rarity])
+}
+
+enum GiftStatus {
+  IN_INVENTORY
+  LISTED
+  WITHDRAWN
+}
+
+model Listing {
+  id              String   @id @default(cuid())
+  giftId          String   @unique
+  sellerId        String
+  price           Decimal  @db.Decimal(20, 9)
+  status          ListingStatus @default(ACTIVE)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  soldAt          DateTime?
+
+  gift            Gift     @relation(fields: [giftId], references: [id], onDelete: Cascade)
+  seller          User     @relation(fields: [sellerId], references: [id])
+  offers          Offer[]
+  transaction     Transaction?
+
+  @@index([sellerId])
+  @@index([status])
+  @@index([price])
+}
+
+enum ListingStatus {
+  ACTIVE
+  SOLD
+  CANCELLED
+}
+
+model Offer {
+  id              String   @id @default(cuid())
+  listingId       String
+  buyerId         String
+  sellerId        String
+  amount          Decimal  @db.Decimal(20, 9)
+  status          OfferStatus @default(PENDING)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  respondedAt     DateTime?
+
+  listing         Listing  @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  buyer           User     @relation("OfferCreator", fields: [buyerId], references: [id])
+  seller          User     @relation("OfferReceiver", fields: [sellerId], references: [id])
+
+  @@index([listingId])
+  @@index([buyerId])
+  @@index([sellerId])
+  @@index([status])
+}
+
+enum OfferStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  CANCELLED
+}
+
+model Transaction {
+  id              String   @id @default(cuid())
+  fromUserId      String?
+  toUserId        String?
+  giftId          String?
+  listingId       String?  @unique
+  amount          Decimal  @db.Decimal(20, 9)
+  type            TransactionType
+  status          TransactionStatus @default(PENDING)
+  description     String?
+  createdAt       DateTime @default(now())
+  completedAt     DateTime?
+
+  fromUser        User?    @relation("TransactionFrom", fields: [fromUserId], references: [id])
+  toUser          User?    @relation("TransactionTo", fields: [toUserId], references: [id])
+  gift            Gift?    @relation(fields: [giftId], references: [id])
+  listing         Listing? @relation(fields: [listingId], references: [id])
+
+  @@index([fromUserId])
+  @@index([toUserId])
+  @@index([giftId])
+  @@index([type])
+  @@index([status])
+  @@index([createdAt])
+}
+
+enum TransactionType {
+  DEPOSIT
+  WITHDRAWAL
+  PURCHASE
+  SALE
+  OFFER_PAYMENT
+  OFFER_REFUND
+}
+
+enum TransactionStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+model HighLoadWallet {
+  id              String   @id @default(cuid())
+  address         String   @unique
+  type            WalletType
+  balance         Decimal  @default(0) @db.Decimal(20, 9)
+  maxBalance      Decimal? @db.Decimal(20, 9)
+  isActive        Boolean  @default(true)
+  lastSyncedAt    DateTime @default(now())
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  transactions    WalletTransaction[]
+
+  @@index([type])
+  @@index([isActive])
+}
+
+enum WalletType {
+  DEPOSIT
+  WITHDRAWAL
+}
+
+model WalletTransaction {
+  id              String   @id @default(cuid())
+  userId          String
+  walletId        String
+  walletType      WalletType
+  amount          Decimal  @db.Decimal(20, 9)
+  txHash          String?  @unique
+  type            WalletTransactionType
+  status          WalletTransactionStatus @default(PENDING)
+  fromAddress     String?
+  toAddress       String?
+  comment         String?
+  metadata        Json?
+  createdAt       DateTime @default(now())
+  processedAt     DateTime?
+  confirmedAt     DateTime?
+
+  user            User     @relation(fields: [userId], references: [id])
+  wallet          HighLoadWallet @relation(fields: [walletId], references: [id])
+
+  @@index([userId])
+  @@index([walletId])
+  @@index([txHash])
+  @@index([type])
+  @@index([status])
+  @@index([createdAt])
+}
+
+enum WalletTransactionType {
+  DEPOSIT
+  WITHDRAWAL
+  INTERNAL_TRANSFER
+}
+
+enum WalletTransactionStatus {
+  PENDING
+  PROCESSING
+  CONFIRMED
+  COMPLETED
+  FAILED
+  CANCELLED
+}
